@@ -1,7 +1,12 @@
 import numpy as np
+import sys
+from pathlib import Path
 
-from smpl_webuser.serialization import load_model
-from my_mesh.mesh import myMesh
+sys.path.insert(0, str(Path(__file__).resolve().parent / "models" / "smpl_model" / "smpl"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "models" / "smal_model"))
+
+from models.smpl_model.smpl.smpl_webuser.serialization import load_model
+from models.smal_model.my_mesh.mesh import myMesh
 import pickle as pkl
 import chumpy as ch
 
@@ -14,28 +19,29 @@ from itertools import permutations, product
 from scipy.sparse import csr_matrix, diags, eye
 
 # Load the .glb file (force='mesh' merges multiple sub-meshes into one)
-mesh = trimesh.load("input_scans/model.glb", force="mesh")
+mesh = trimesh.load("scans/input_scans/hippo_model.glb", force="mesh")
 
 # Calculate the target normals
 mesh.fix_normals()
 target_normals = np.array(mesh.vertex_normals)
 
 # Export to .ply (defaults to binary; use encoding='ascii' if needed)
-mesh.export("output.ply") 
+Path("scans/output_scans").mkdir(parents=True, exist_ok=True)
+mesh.export("scans/output_scans/output.ply") 
 
 # Load the SMAL model 
-model_path = 'smal_model/smal_CVPR2017.pkl'
+model_path = 'models/smal_model/smal_CVPR2017.pkl'
 model = load_model(model_path)
 print("Loaded the model")
 
 print("---------------------------------") 
 m = myMesh(v=model.r, f=model.f)
-m.save_ply('smal_mean_shape.ply')
+m.save_ply('scans/output_scans/smal_mean_shape.ply')
 print("saved mean shape")
  
 # Load PLY 
 print("---------------------------------")    
-m.load_from_ply('./output.ply')
+m.load_from_ply('./scans/output_scans/output.ply')
 print("Loaded the mesh")
 
 print("Target faces shape:", np.array(m.f).shape)
@@ -77,7 +83,7 @@ initial_vertices = np.array(model.r)
 color_map = (initial_vertices - v_min_model) / (v_max_model - v_min_model + 1e-8)
 
 m_color = myMesh(v=model.r, f=model.f, vc=color_map)
-m_color.save_ply('model_colored.ply')
+m_color.save_ply('scans/output_scans/model_colored.ply')
 print("saved colored model")
 
 # Center Model and Target
@@ -90,11 +96,11 @@ m.v -= mesh_center
 model.trans[:] = -model_center
 
 model_centered = myMesh(v=model.r, f=model.f, vc=color_map)
-model_centered.save_ply('model_centered.ply')
+model_centered.save_ply('scans/output_scans/model_centered.ply')
 print("saved centered model")
 
 mesh_centered = myMesh(v=m.v, f=m.f)
-mesh_centered.save_ply('mesh_centered.ply')
+mesh_centered.save_ply('scans/output_scans/mesh_centered.ply')
 print("saved centered mesh")
 
 # Fix General Scale
@@ -102,13 +108,13 @@ print("---------------------------------")
 print("Fix General Scale:")
 model_rms = np.sqrt(np.mean(np.sum((initial_vertices - model_center) ** 2, axis=1)))
 mesh_rms = np.sqrt(np.mean(np.sum(m.v ** 2, axis=1)))
-scale_factor = mesh_rms / model_rms
+scale_factor = float(mesh_rms / model_rms)
 scale = ch.array([scale_factor])
 
 scaled_model = model * scale
 
 model_scaled = myMesh(v=scaled_model.r, f=model.f, vc=color_map)
-model_scaled.save_ply('model_scaled.ply')
+model_scaled.save_ply('scans/output_scans/model_scaled.ply')
 print("saved scaled model")
 
 # Fix General Rotation
@@ -158,7 +164,7 @@ v_rot_final = np.array(model.r)
 model.trans[:] = -v_rot_final.mean(axis=0)
 
 model_rotated = myMesh(v=scaled_model.r, f=model.f, vc=color_map)
-model_rotated.save_ply('model_rotated.ply')
+model_rotated.save_ply('scans/output_scans/model_rotated.ply')
 print("saved rotated model")
 
 # Rigid ICP Alignment
@@ -173,7 +179,7 @@ for it in range(15):
   ch.minimize(objectives, x0=[model.pose, model.trans, scale], method='dogleg', options={'maxiter': 5})
   
 model_rigid = myMesh(v=scaled_model.r, f=model.f, vc=color_map)
-model_rigid.save_ply('model_rigid.ply')
+model_rigid.save_ply('scans/output_scans/model_rigid.ply')
 print("saved rigid model")
 
 # Non-Rigid Shape and Pose Fitting
@@ -200,15 +206,15 @@ for it in range(12):
   if len(valid_m2t) == 0: valid_m2t = np.arange(len(v_curr))
   if len(valid_t2m) == 0: valid_t2m = np.arange(len(target_sub))
   
-  objectives = {'m2t': (scaled_model[valid_m2t] - m.v[idx_m2t[valid_m2t]]) / scale_factor, 
-                't2m': (target_sub[valid_t2m] - scaled_model[idx_t2m[valid_t2m]]) * (0.7 / scale_factor), 
+  objectives = {'m2t': (scaled_model[valid_m2t] - m.v[idx_m2t[valid_m2t]]) * (1.0 / scale_factor),
+                't2m': (scaled_model[idx_t2m[valid_t2m]] - target_sub[valid_t2m]) * (0.7 / scale_factor),
                 'pose_reg': 20.0 * model.pose[3:], 
                 'betas_reg': 1.6 * model.betas}
   
   ch.minimize(objectives, x0=[model.betas, model.pose, model.trans, scale], method='dogleg', options={'maxiter': 5})
   
 model_phase1 = myMesh(v=scaled_model.r, f=model.f, vc=color_map)
-model_phase1.save_ply('model_phase1.ply')
+model_phase1.save_ply('scans/output_scans/model_phase1.ply')
 print("saved phase1 model")
 
 # Phase 2:
@@ -228,15 +234,15 @@ for it in range(12):
   if len(valid_m2t) == 0: valid_m2t = np.arange(len(v_curr))
   if len(valid_t2m) == 0: valid_t2m = np.arange(len(target_sub))
   
-  objectives = {'m2t': (scaled_model[valid_m2t] - m.v[idx_m2t[valid_m2t]]) / scale_factor, 
-                't2m': (target_sub[valid_t2m] - scaled_model[idx_t2m[valid_t2m]]) * (0.7 / scale_factor), 
+  objectives = {'m2t': (scaled_model[valid_m2t] - m.v[idx_m2t[valid_m2t]]) * (1.0 / scale_factor), 
+                't2m': (scaled_model[idx_t2m[valid_t2m]] - target_sub[valid_t2m]) * (0.7 / scale_factor),
                 'pose_reg': 5.0 * model.pose[3:], 
                 'betas_reg': 1.6 * model.betas}
   
   ch.minimize(objectives, x0=[model.betas, model.pose, model.trans, scale], method='dogleg', options={'maxiter': 5})
   
 model_phase2 = myMesh(v=scaled_model.r, f=model.f, vc=color_map)
-model_phase2.save_ply('model_phase2.ply')
+model_phase2.save_ply('scans/output_scans/model_phase2.ply')
 print("saved phase2 model")
 
 # Phase 3:
@@ -280,7 +286,7 @@ for it in range(15):
   if len(valid_t2m) == 0: valid_t2m = np.arange(len(target_sub))
   
   objectives = {'m2t': refined_model[valid_m2t] - m.v[idx_m2t[valid_m2t]], 
-                't2m': (target_sub[valid_t2m] - refined_model[idx_t2m[valid_t2m]]) * 0.4, 
+                't2m': (refined_model[idx_t2m[valid_t2m]] - target_sub[valid_t2m]) * 0.4,
                 'laplacian_reg': 4.0 * laplacian_diff, 
                 'edge_reg': 1.2 * (offsets[e0] - offsets[e1]),
                 'offset_reg': 0.02 * offsets}
@@ -288,5 +294,5 @@ for it in range(15):
   ch.minimize(objectives, x0=[offsets], method='dogleg', options={'maxiter': 5})
   
 model_refined = myMesh(v=refined_model.r, f=model.f, vc=color_map)
-model_refined.save_ply('model_refined.ply')
+model_refined.save_ply('scans/output_scans/model_refined.ply')
 print("saved refined model")

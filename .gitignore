@@ -1,3 +1,7 @@
-input_scans/
-smpl_model/
-smal_model/
+scans/input_scans/big_cats/
+scans/input_scans/Phoenix/
+.venv/
+.vscode/
+__pycache__/
+scans/output_scans/
+*.pkl

@@ -1,0 +1,11 @@
+# Core math & legacy SMPL/SMAL dependencies
+# Keep NumPy <2.0 (or <1.24 if not using the alias shim) for chumpy compatibility
+numpy<2.0
+scipy
+six
+git+https://github.com/hassony2/chumpy
+
+# 3D mesh I/O & computer vision
+opencv-python
+plyfile
+trimesh
